@@ -146,7 +146,7 @@ class StudyScreen(sealedActivity: SealedLightActivity, private val deckId: Long)
             title = "Study",
             onBack = { goBack() },
             // LightBottomBar holds at most three text items, so the four ratings sit in a 2x2 grid above it.
-            bottomBar = if (v.revealed) listOf(edit) else listOf(edit, LightBarButton.Text("SHOW ANSWER", onClick = { viewModel.reveal() })),
+            bottomBar = if (v.revealed) listOf(edit) else listOf(edit, LightBarButton.Text("SHOW", onClick = { viewModel.reveal() })),
         ) {
             Column(
                 modifier = Modifier

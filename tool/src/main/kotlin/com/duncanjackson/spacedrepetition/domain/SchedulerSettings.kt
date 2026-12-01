@@ -22,5 +22,5 @@ fun interface SettingsSource {
     fun settingsFor(deckId: Long): SchedulerSettings
 }
 
-/** Per-deck settings are a future extension; every deck gets the defaults today. */
+/** Every deck gets the defaults. */
 val DefaultSettings = SettingsSource { SchedulerSettings() }

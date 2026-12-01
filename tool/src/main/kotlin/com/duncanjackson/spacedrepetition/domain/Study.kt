@@ -106,7 +106,7 @@ class StudyService(
 /** Label for a button: "<1m", "10m", "3h", "25d". */
 fun formatInterval(millis: Long): String = when {
     millis < 60_000L -> "<1m"
-    millis < 3_600_000L -> "${millis / 60_000L}m"
+    millis < 3_600_000L -> "${(millis + 30_000L) / 60_000L}m"
     millis < 86_400_000L -> "${millis / 3_600_000L}h"
     else -> "${millis / 86_400_000L}d"
 }
