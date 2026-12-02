@@ -14,10 +14,11 @@ editing regenerates the cards and keeps the state of every card whose ordinal st
 
 ## Why generic fields and a string type id
 
-`buildDatabase()` in the SDK gives a tool no way to migrate its Room database
-(lightphone/light-sdk issue 227). A schema change after release means a new database file and
-lost schedules. So the four tables (`decks`, `notes`, `cards`, `review_log`) are shaped to hold
-every planned feature from the first release:
+`buildDatabase()` in the SDK has no migration API of its own. Its `configure` lambda can reach
+Room's `addMigrations`, but no tool has shipped a migration that way and
+lightphone/light-sdk issue 227 is still open. A failed migration means lost schedules. So the
+four tables (`decks`, `notes`, `cards`, `review_log`) are shaped to hold every planned feature
+from the first release:
 
 - A new note type is a new class registered under a new id. It needs no column.
 - Multiple choice wrong answers are fields.
