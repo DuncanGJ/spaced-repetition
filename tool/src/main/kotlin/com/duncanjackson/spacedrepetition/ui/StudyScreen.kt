@@ -29,7 +29,6 @@ import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
-import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.lightClickable
@@ -139,14 +138,12 @@ class StudyScreen(sealedActivity: SealedLightActivity, private val deckId: Long)
 
     @Composable
     private fun Showing(v: StudyViewModel.View.Showing) {
-        val edit = LightBarButton.Text("EDIT", onClick = {
-            navigateTo({ NoteEditScreen(it, v.noteDeckId, v.card.noteId) })
-        })
         Scaffold(
             title = "Study",
             onBack = { goBack() },
-            // LightBottomBar holds at most three text items, so the four ratings sit in a 2x2 grid above it.
-            bottomBar = if (v.revealed) listOf(edit) else listOf(edit, LightBarButton.Text("SHOW", onClick = { viewModel.reveal() })),
+            minor = Action("EDIT") { navigateTo({ NoteEditScreen(it, v.noteDeckId, v.card.noteId) }) },
+            // Once revealed, the rating grid above the bar replaces the main action.
+            main = if (v.revealed) null else Action("SHOW") { viewModel.reveal() },
         ) {
             Column(
                 modifier = Modifier

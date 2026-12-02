@@ -11,6 +11,12 @@ object DeckPaths {
     fun parent(name: String): String? =
         if (PATH_SEPARATOR in name) name.substringBeforeLast(PATH_SEPARATOR) else null
 
+    /** Path as shown to the user: "Languages / French". */
+    fun display(name: String): String = name.replace(PATH_SEPARATOR, " / ")
+
+    /** Every deck with each parent directly before its descendants. */
+    fun inTreeOrder(decks: List<Deck>): List<Deck> = decks.sortedBy { it.name.replace(PATH_SEPARATOR, "\u0000") }
+
     /** Direct children of [path]; null path means top-level decks. */
     fun children(decks: List<Deck>, path: String?): List<Deck> =
         decks.filter { parent(it.name) == path }.sortedBy { it.name }
