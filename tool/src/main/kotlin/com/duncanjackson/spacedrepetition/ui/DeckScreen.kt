@@ -176,13 +176,16 @@ class DeckScreen(sealedActivity: SealedLightActivity, private val path: String? 
                 }
                 item { Spacer(Modifier.height(12.dp)) }
                 if (deck == null) {
+                    item { MenuRow("Statistics", tier = Tier.ACTION) { navigateTo({ StatisticsScreen(it) }) } }
                     item { MenuRow("New deck", tier = Tier.ACTION) { askName("New deck", "") { viewModel.createChild(it) } } }
                     item { MenuRow("Import", tier = Tier.ACTION) { navigateTo({ ImportListScreen(it) }) } }
+                    item { MenuRow("Settings", tier = Tier.ACTION) { navigateTo({ SettingsScreen(it) }) } }
                 } else {
                     item { MenuRow("Add card", tier = Tier.ACTION) {
                             navigateTo({ NoteTypeScreen(it) }) { type -> navigateTo({ NoteEditScreen(it, deck.id, null, type) }) }
                         } }
                     item { MenuRow("Cards", tier = Tier.ACTION) { navigateTo({ NoteListScreen(it, deck.id) }) } }
+                    item { MenuRow("Statistics", tier = Tier.ACTION) { navigateTo({ StatisticsScreen(it, deck.id) }) } }
                     item { MenuRow("New subdeck", tier = Tier.ACTION) { askName("New subdeck", "") { viewModel.createChild(it) } } }
                     item {
                         MenuRow("Rename", tier = Tier.ACTION) {
