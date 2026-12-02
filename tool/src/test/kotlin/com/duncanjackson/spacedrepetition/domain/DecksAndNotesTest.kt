@@ -126,6 +126,7 @@ class DecksAndNotesTest {
     }
 
     private object OneCardPerFilledField : NoteType {
+        override val name = "Test"
         override val id = "test-many"
         override val fieldNames = listOf("A")
         override fun cards(fields: List<String>) =
