@@ -30,6 +30,8 @@ TODO
 Importing the same file again adds only notes that are not already there. Review history and
 scheduling are not imported: every card starts as new.
 
+Cards that ask for a typed answer in Anki become Typed cards here.
+
 ## Build
 
 This repo is a copy of [light-sdk](https://github.com/lightphone/light-sdk), kept in step with

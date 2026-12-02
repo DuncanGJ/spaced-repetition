@@ -5,6 +5,7 @@ import com.duncanjackson.spacedrepetition.domain.Cloze
 import com.duncanjackson.spacedrepetition.domain.DeckPaths
 import com.duncanjackson.spacedrepetition.domain.NoteTypeRegistry
 import com.duncanjackson.spacedrepetition.domain.Reversed
+import com.duncanjackson.spacedrepetition.domain.Typed
 
 /** A note ready to save. [cards] is how many cards it will make. */
 data class PlannedNote(val deckPath: String, val typeId: String, val fields: List<String>, val guid: String, val cards: Int)
@@ -106,13 +107,17 @@ class AnkiMapper(private val types: NoteTypeRegistry) {
                 )
                 cards.mapNotNull { card ->
                     val template = templates.getOrNull(card.ord) ?: return@mapNotNull null
-                    val front = AnkiText.render(template.question, named + ("Card" to template.name), showTyped = false)
-                    val answer = AnkiText.afterAnswerRule(AnkiText.render(template.answer, named + ("Card" to template.name), showTyped = true))
+                    val all = named + ("Card" to template.name)
+                    val typed = typeBox.find(template.question)?.let { all[it.groupValues[1].substringAfterLast(':').trim()] }
+                    val front = AnkiText.render(template.question, all, showTyped = false)
+                    val answer = AnkiText.afterAnswerRule(AnkiText.render(template.answer, all, showTyped = typed == null))
                     val frontText = AnkiText.plain(front)
                     // A template without an answer rule often repeats the question fields at the top of the answer.
                     val backText = AnkiText.plain(answer).removePrefix(frontText).trim()
                     val guid = if (cards.size == 1) note.guid else "${note.guid}#${card.ord}"
-                    Draft(PlannedNote(deck(card), Basic.id, listOf(frontText, backText), guid, 1), front + answer, flattened = true)
+                    val planned = if (typed == null) PlannedNote(deck(card), Basic.id, listOf(frontText, backText), guid, 1)
+                    else PlannedNote(deck(card), Typed.id, listOf(frontText, AnkiText.plain(typed), backText), guid, 1)
+                    Draft(planned, front + answer + typed.orEmpty(), flattened = true)
                 }
             }
         }
@@ -141,6 +146,7 @@ class AnkiMapper(private val types: NoteTypeRegistry) {
     }
 
     private companion object {
+        val typeBox = Regex("\\{\\{\\s*type:([^}]+?)\\s*\\}\\}")
         val clozeReference = Regex("\\{\\{[^}]*?cloze:([^}]+?)\\}\\}")
         val reference = Regex("\\{\\{\\s*([^#^/}][^}]*?)\\s*\\}\\}")
 

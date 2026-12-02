@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import com.duncanjackson.spacedrepetition.SpacedRepetitionGraph
 import com.duncanjackson.spacedrepetition.domain.Card
+import com.duncanjackson.spacedrepetition.domain.Check
 import com.duncanjackson.spacedrepetition.domain.NoteStore
 import com.duncanjackson.spacedrepetition.domain.NoteTypeRegistry
 import com.duncanjackson.spacedrepetition.domain.DefaultNoteTypes
@@ -29,6 +30,7 @@ import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
+import com.thelightphone.sdk.textentry.LightTextEditResult
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.lightClickable
@@ -56,6 +58,12 @@ class StudyViewModel(
             val back: String,
             val revealed: Boolean,
             val labels: Map<Rating, String>,
+            val check: Check = Check.SelfRated,
+            /** Answers of a [Check.Choice] in the order shown. */
+            val options: List<String> = emptyList(),
+            /** What the user typed or picked; non-null once a checked card is answered. */
+            val given: String? = null,
+            val wasCorrect: Boolean = false,
         ) : View
     }
 
@@ -69,7 +77,12 @@ class StudyViewModel(
             val current = _view.value
             if (current is View.Showing) {
                 val updated = show(current.card, current.revealed)
-                if (updated != null) _view.value = updated else loadNext()
+                when {
+                    updated == null -> loadNext()
+                    // An answered card was already graded, so an edit to it must not reopen the question.
+                    current.given != null -> _view.value = updated.copy(given = current.given, wasCorrect = current.wasCorrect, options = current.options)
+                    else -> _view.value = updated
+                }
             } else {
                 loadNext()
             }
@@ -80,7 +93,8 @@ class StudyViewModel(
         val note = notes.note(card.noteId) ?: return null
         val face = types.get(note.typeId).cards(note.fields).firstOrNull { it.ord == card.ord } ?: return null
         val labels = study.preview(deckId, card).mapValues { formatInterval(it.value) }
-        return View.Showing(card, note.deckId, face.front, face.back, revealed, labels)
+        val options = (face.check as? Check.Choice)?.let { (it.wrong + it.correct).shuffled() }.orEmpty()
+        return View.Showing(card, note.deckId, face.front, face.back, revealed, labels, face.check, options)
     }
 
     private suspend fun loadNext() {
@@ -97,12 +111,36 @@ class StudyViewModel(
 
     fun answer(rating: Rating) {
         val showing = _view.value as? View.Showing ?: return
-        if (busy || !showing.revealed) return
+        if (showing.check != Check.SelfRated || !showing.revealed) return
+        grade(showing, rating) { loadNext() }
+    }
+
+    /** Grades a typed or picked answer at once: right is Good, wrong is Again. The result stays up until [next]. */
+    fun answerWith(input: String) {
+        val showing = _view.value as? View.Showing ?: return
+        if (showing.given != null) return
+        val correct = when (val check = showing.check) {
+            Check.SelfRated -> return
+            is Check.Typed -> check.accepts(input)
+            is Check.Choice -> input == check.correct
+        }
+        grade(showing, if (correct) Rating.GOOD else Rating.AGAIN) {
+            _view.value = showing.copy(revealed = true, given = input, wasCorrect = correct)
+        }
+    }
+
+    fun next() {
+        if ((_view.value as? View.Showing)?.given == null || busy) return
+        viewModelScope.launch { loadNext() }
+    }
+
+    private fun grade(showing: View.Showing, rating: Rating, then: suspend () -> Unit) {
+        if (busy) return
         busy = true
         viewModelScope.launch {
             try {
                 study.answer(deckId, showing.card, rating)
-                loadNext()
+                then()
             } finally {
                 busy = false
             }
@@ -138,10 +176,47 @@ class StudyScreen(sealedActivity: SealedLightActivity, private val deckId: Long)
 
     @Composable
     private fun Showing(v: StudyViewModel.View.Showing) {
+        val edit = Action("EDIT") { navigateTo({ NoteEditScreen(it, v.noteDeckId, v.card.noteId) }) }
+        when (val check = v.check) {
+            Check.SelfRated -> SelfRated(v, edit)
+            is Check.Typed -> if (v.given == null) {
+                val type = Action("TYPE") {
+                    editText(title = "Answer", text = "", singleLine = true) {
+                        if (it is LightTextEditResult.Submitted) viewModel.answerWith(it.text)
+                    }
+                }
+                Scaffold("Study", { goBack() }, minor = edit, main = type) { CardText(v.front) }
+            } else {
+                Scaffold("Study", { goBack() }, minor = edit, main = Action("NEXT") { viewModel.next() }) {
+                    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        CardText(v.front)
+                        Labelled("You typed", v.given.ifBlank { "(nothing)" }, struck = !v.wasCorrect, lighten = !v.wasCorrect)
+                        Labelled("Answer", v.back, struck = false, lighten = false)
+                    }
+                }
+            }
+            is Check.Choice -> Scaffold(
+                title = "Study",
+                onBack = { goBack() },
+                minor = edit,
+                main = if (v.given == null) null else Action("NEXT") { viewModel.next() },
+            ) {
+                Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    CardText(v.front)
+                    v.options.forEach { option ->
+                        if (v.given == null) MenuRow(option) { viewModel.answerWith(option) } else Answered(option, check.correct, v.given)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SelfRated(v: StudyViewModel.View.Showing, edit: Action) {
         Scaffold(
             title = "Study",
             onBack = { goBack() },
-            minor = Action("EDIT") { navigateTo({ NoteEditScreen(it, v.noteDeckId, v.card.noteId) }) },
+            minor = edit,
             // Once revealed, the rating grid above the bar replaces the main action.
             main = if (v.revealed) null else Action("SHOW") { viewModel.reveal() },
         ) {
@@ -161,6 +236,37 @@ class StudyScreen(sealedActivity: SealedLightActivity, private val deckId: Long)
             if (v.revealed) {
                 Row { RatingCell("Again", v.labels[Rating.AGAIN], Rating.AGAIN); RatingCell("Hard", v.labels[Rating.HARD], Rating.HARD) }
                 Row { RatingCell("Good", v.labels[Rating.GOOD], Rating.GOOD); RatingCell("Easy", v.labels[Rating.EASY], Rating.EASY) }
+            }
+        }
+    }
+
+    @Composable
+    private fun CardText(text: String) =
+        LightText(text = text, variant = LightTextVariant.Paragraph, modifier = Modifier.padding(vertical = 16.dp))
+
+    @Composable
+    private fun Labelled(label: String, text: String, struck: Boolean, lighten: Boolean) {
+        Column(modifier = Modifier.padding(vertical = 8.dp)) {
+            LightText(text = label, variant = LightTextVariant.Detail, lighten = true)
+            LightText(text = text, variant = LightTextVariant.Copy, strikethrough = struck, lighten = lighten)
+        }
+    }
+
+    /** One option after answering: the correct one in full weight, a wrong pick struck through. */
+    @Composable
+    private fun Answered(option: String, correct: String, given: String) {
+        val wrongPick = option == given && option != correct
+        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+            LightText(
+                text = option,
+                variant = LightTextVariant.Copy,
+                lighten = option != correct,
+                strikethrough = wrongPick,
+                modifier = Modifier.weight(1f),
+            )
+            when {
+                option == correct -> LightText("correct", LightTextVariant.Detail, lighten = true)
+                wrongPick -> LightText("your answer", LightTextVariant.Detail, lighten = true)
             }
         }
     }
