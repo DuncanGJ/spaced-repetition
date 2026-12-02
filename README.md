@@ -22,7 +22,13 @@ TODO
 
 ## Import a deck
 
-TODO
+1. In Anki on a computer, export the deck as `.apkg` with **Support older Anki versions** ticked.
+2. Upload the file to this tool with the Tool Manager.
+3. On the phone, open **Import** and choose the file. A summary lists what will be added and what
+   will be lost. Nothing is saved until you choose **IMPORT**.
+
+Importing the same file again adds only notes that are not already there. Review history and
+scheduling are not imported: every card starts as new.
 
 ## Build
 
