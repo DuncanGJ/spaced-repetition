@@ -15,17 +15,13 @@ import java.io.InputStream
 /** Files the user uploaded through the Tool Manager. */
 class ToolManagerSource(private val share: LightFileShare) : ImportSource {
     override fun files(): List<ImportFile> = share.list()
-        .filter { it.isFile && !it.name.startsWith(".") && it.name.substringAfterLast('.').lowercase() in EXTENSIONS }
+        .filter { it.isFile && !it.name.startsWith(".") }
         .map { ImportFile(it.name, it.lastModified.toEpochMilliseconds()) }
 
     override fun <T> open(name: String, block: (InputStream) -> T): T? = share.readStream(name, block)
 
     override fun delete(name: String) {
         share.delete(name)
-    }
-
-    private companion object {
-        val EXTENSIONS = setOf("apkg", "colpkg")
     }
 }
 

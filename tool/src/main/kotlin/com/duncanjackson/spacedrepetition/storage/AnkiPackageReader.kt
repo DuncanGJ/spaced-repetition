@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import com.duncanjackson.spacedrepetition.domain.importing.AnkiCard
 import com.duncanjackson.spacedrepetition.domain.importing.AnkiCollection
+import com.duncanjackson.spacedrepetition.domain.importing.AnkiMapper
 import com.duncanjackson.spacedrepetition.domain.importing.AnkiModel
 import com.duncanjackson.spacedrepetition.domain.importing.AnkiNote
 import com.duncanjackson.spacedrepetition.domain.importing.AnkiTemplate
@@ -24,17 +25,17 @@ import java.util.zip.ZipInputStream
  * Reads `.apkg` and `.colpkg` files that carry a `collection.anki21` or `collection.anki2` database.
  * Only that one member is unpacked, into [workDir], and it is removed afterwards. Media is never unpacked.
  */
-class AnkiPackageReader(private val workDir: File) : PackageReader {
+class AnkiPackageReader(private val workDir: File, private val mapper: AnkiMapper) : PackageReader {
 
-    override fun read(input: InputStream): PackageRead {
+    override fun read(name: String, input: InputStream): PackageRead {
         workDir.deleteRecursively()
         workDir.mkdirs()
         try {
             val found = unpack(input)
             // A package with the zstd collection keeps the older names only as a stub that says to update Anki.
             if (ZSTD in found) return PackageRead.NeedsZstd
-            val name = LEGACY.firstOrNull { it in found } ?: return PackageRead.NotAPackage
-            return PackageRead.Readable(readCollection(File(workDir, name)))
+            val member = LEGACY.firstOrNull { it in found } ?: return PackageRead.NotAPackage
+            return PackageRead.Readable(mapper.drafts(readCollection(File(workDir, member))))
         } catch (e: SQLiteException) {
             throw IOException(e)
         } catch (e: IllegalArgumentException) {

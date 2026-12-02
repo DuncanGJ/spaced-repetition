@@ -32,6 +32,25 @@ scheduling are not imported: every card starts as new.
 
 Cards that ask for a typed answer in Anki become Typed cards here.
 
+### Text files
+
+The tool also reads `.txt` and `.tsv` files:
+
+- Anki's **Notes in Plain Text** export, with its `#` header lines.
+- A plain tab-separated file of front and back, one card per row.
+- This tool's own tab-separated format, which starts with a `deck`, `type` header row. Each row
+  names a deck (`Parent::Child` for a subdeck) and a type, then the type's fields in order:
+
+  | Type | Fields |
+  |---|---|
+  | `basic` (or blank) | front, back |
+  | `reversed` | front, back |
+  | `cloze` | text with `{{c1::word}}` marks, extra |
+  | `typed` | front, answer, extra |
+  | `choice` | question, correct answer, one to five wrong answers |
+
+A row without a deck goes into a deck named after the file.
+
 ## Build
 
 This repo is a copy of [light-sdk](https://github.com/lightphone/light-sdk), kept in step with

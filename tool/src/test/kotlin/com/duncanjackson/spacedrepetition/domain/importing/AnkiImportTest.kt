@@ -16,7 +16,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class AnkiImportTest {
-    private val mapper = AnkiMapper(DefaultNoteTypes)
+    private val planner = ImportPlanner(DefaultNoteTypes)
+    private val mapper = object {
+        fun plan(collection: AnkiCollection, existing: Set<String>) = planner.plan(AnkiMapper().drafts(collection), existing)
+    }
     private val basicTemplate = AnkiTemplate("Card 1", "{{Front}}", "{{FrontSide}}\n\n<hr id=answer>\n\n{{Back}}")
     private val basic = AnkiModel("Basic", false, listOf("Front", "Back"), listOf(basicTemplate))
     private val reversed = basic.copy(templates = basic.templates + AnkiTemplate("Card 2", "{{Back}}", "{{FrontSide}}<hr id=answer>{{Front}}"))
@@ -138,7 +141,7 @@ class AnkiImportTest {
     }
 
     private object Source : ImportSource {
-        override fun files() = listOf(ImportFile("b.apkg", 2), ImportFile("A.apkg", 1))
+        override fun files() = listOf(ImportFile("b.apkg", 2), ImportFile("A.apkg", 1), ImportFile("notes.pdf", 3))
         override fun <T> open(name: String, block: (InputStream) -> T): T? = if (name == "gone.apkg") null else block(ByteArray(0).inputStream())
         override fun delete(name: String) = Unit
     }
@@ -149,12 +152,14 @@ class AnkiImportTest {
     }
 
     private fun service(repo: ImportStore, journal: Journal, read: PackageRead) =
-        ImportService(Source, { read }, repo, journal, mapper, Clock)
+        ImportService(Source, mapOf("apkg" to PackageReader { _, _ -> read }), repo, journal, planner, Clock)
+
+    private fun readable(collection: AnkiCollection) = PackageRead.Readable(AnkiMapper().drafts(collection))
 
     @Test fun importingTwiceAddsNothingTheSecondTime() = runBlocking {
         val repo = InMemoryRepository()
         val journal = Journal()
-        val service = service(repo, journal, PackageRead.Readable(collection(note(1, 2, "chien", "dog", cards = 2), note(2, 1, "a", "b"))))
+        val service = service(repo, journal, readable(collection(note(1, 2, "chien", "dog", cards = 2), note(2, 1, "a", "b"))))
 
         val first = (service.plan("A.apkg") as Planned.Ready).plan
         service.run("A.apkg", first, {})
@@ -195,5 +200,63 @@ class AnkiImportTest {
         }
         assertFailsWith<kotlinx.coroutines.CancellationException> { service(interrupted, journal, PackageRead.NotAPackage).run("A.apkg", plan, {}) }
         assertEquals("A.apkg", journal.file)
+    }
+
+    private fun text(name: String, content: String) =
+        (TextNotesReader.read(name, content.byteInputStream()) as PackageRead.Readable).drafts.map { it.note }
+
+    @Test fun ownFormatNamesDeckAndTypePerRow() {
+        val notes = text(
+            "mine.tsv",
+            "deck\ttype\tfront\tback\n" +
+                "Languages::French\t\tchat\tcat\n" +
+                "\treversed\tchien\tdog\n" +
+                "Geo\tcloze\t{{c1::Lima}} is in Peru\n" +
+                "Geo\ttyped\tle chat\tthe cat\tmasculine\n" +
+                "Geo\tMultiple choice\tCapital of Peru?\tLima\t\tQuito\tLa Paz\n" +
+                "Geo\tbasic\t\"two\nlines, with \"\"quotes\"\"\"\t<b>kept</b>\n",
+        )
+        assertEquals(
+            listOf(
+                Triple("Languages::French", Basic.id, listOf("chat", "cat")),
+                Triple("mine", Reversed.id, listOf("chien", "dog")),
+                Triple("Geo", Cloze.id, listOf("{{c1::Lima}} is in Peru", "")),
+                Triple("Geo", Typed.id, listOf("le chat", "the cat", "masculine")),
+                Triple("Geo", "choice", listOf("Capital of Peru?", "Lima", "Quito", "La Paz", "", "", "")),
+                Triple("Geo", Basic.id, listOf("two\nlines, with \"quotes\"", "<b>kept</b>")),
+            ),
+            notes.map { Triple(it.deckPath, it.typeId, it.fields) },
+        )
+        assertEquals(notes[0].guid, text("other.tsv", "deck\ttype\nLanguages::French\t\tchat\tcat\n")[0].guid)
+        assertEquals(6, notes.map { it.guid }.toSet().size)
+    }
+
+    @Test fun ankiTextExportUsesItsHeaders() {
+        val notes = text(
+            "export.txt",
+            "#separator:tab\n#html:true\n#guid column:1\n#notetype column:2\n#deck column:3\n#tags column:6\n" +
+                "g1\tBasic\tLanguages::French\tchat<br>(m)\t<b>cat</b>\ttag1\n" +
+                "g2\tBasic (and reversed card)\tLanguages\tchien\tdog\t\n" +
+                "g3\tCloze\tGeo\t{{c1::Lima}} is in Peru\tcapital\t\n" +
+                "g4\tVocab\tGeo\tword\treading\t\n",
+        )
+        assertEquals(
+            listOf(
+                PlannedNote("Languages::French", Basic.id, listOf("chat\n(m)", "cat"), "g1", 1),
+                PlannedNote("Languages", Reversed.id, listOf("chien", "dog"), "g2", 1),
+                PlannedNote("Geo", Cloze.id, listOf("{{c1::Lima}} is in Peru", "capital"), "g3", 1),
+                PlannedNote("Geo", Basic.id, listOf("word", "reading"), "g4", 1),
+            ),
+            notes,
+        )
+    }
+
+    @Test fun plainRowsBecomeBasicNotesInADeckNamedAfterTheFile() {
+        assertEquals(
+            listOf(PlannedNote("verbs", Basic.id, listOf("manger", "to eat"), text("verbs.txt", "manger\tto eat\n")[0].guid, 1)),
+            text("verbs.txt", "manger\tto eat\n\n"),
+        )
+        assertEquals(PackageRead.NotAPackage, TextNotesReader.read("empty.txt", "\n\n".byteInputStream()))
+        assertFailsWith<IOException> { TextNotesReader.read("bad.tsv", "deck\ttype\nA\tflash\tq\ta\n".byteInputStream()) }
     }
 }

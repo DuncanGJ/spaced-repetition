@@ -10,7 +10,9 @@ import com.duncanjackson.spacedrepetition.domain.StudyService
 import com.duncanjackson.spacedrepetition.domain.SystemTime
 import com.duncanjackson.spacedrepetition.domain.TimeSource
 import com.duncanjackson.spacedrepetition.domain.importing.AnkiMapper
+import com.duncanjackson.spacedrepetition.domain.importing.ImportPlanner
 import com.duncanjackson.spacedrepetition.domain.importing.ImportService
+import com.duncanjackson.spacedrepetition.domain.importing.TextNotesReader
 import com.duncanjackson.spacedrepetition.storage.AnkiPackageReader
 import com.duncanjackson.spacedrepetition.storage.DataStoreJournal
 import com.duncanjackson.spacedrepetition.storage.DataStoreSettings
@@ -37,10 +39,12 @@ object SpacedRepetitionGraph {
         val deckService = DeckService(repository, repository)
         val imports = ImportService(
             ToolManagerSource(context.fileShare),
-            AnkiPackageReader(File(context.filesDir, "import-work")),
+            AnkiPackageReader(File(context.filesDir, "import-work"), AnkiMapper()).let { anki ->
+                mapOf("apkg" to anki, "colpkg" to anki, "txt" to TextNotesReader, "tsv" to TextNotesReader)
+            },
             repository,
             DataStoreJournal(context.dataStore),
-            AnkiMapper(DefaultNoteTypes),
+            ImportPlanner(DefaultNoteTypes),
             time,
         )
         val settings: SettingsStore = DataStoreSettings(context.dataStore).also { applyTheme(it.current) }
