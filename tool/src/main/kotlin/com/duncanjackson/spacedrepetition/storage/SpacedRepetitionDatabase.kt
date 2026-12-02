@@ -10,6 +10,9 @@ import androidx.room.Update
 import com.duncanjackson.spacedrepetition.domain.CardKind
 import com.duncanjackson.spacedrepetition.domain.CardState
 import com.duncanjackson.spacedrepetition.domain.CardSync
+import com.duncanjackson.spacedrepetition.domain.DeckPaths
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 @Dao
 abstract class SpacedRepetitionDao {
@@ -110,7 +113,29 @@ abstract class SpacedRepetitionDao {
         }
         return id
     }
+    @Query("SELECT guid FROM notes WHERE guid IS NOT NULL")
+    abstract suspend fun guids(): List<String>
+
+    /** Saves [rows] with their cards, creating missing decks and their ancestors. All or nothing. */
+    @Transaction
+    open suspend fun importNotes(rows: List<ImportRow>, onProgress: (Int) -> Unit) {
+        val deckIds = decks().associateTo(HashMap()) { it.name to it.id }
+        rows.forEachIndexed { index, row ->
+            currentCoroutineContext().ensureActive()
+            var deckId = 0L
+            for (path in DeckPaths.withAncestors(row.deckPath)) {
+                deckId = deckIds[path] ?: insertDeck(DeckEntity(name = path)).also { deckIds[path] = it }
+            }
+            val noteId = insertNote(NoteEntity(deckId = deckId, typeId = row.typeId, fields = row.fields, guid = row.guid))
+            row.ords.forEach {
+                insertCard(CardEntity(noteId = noteId, ord = it, kind = CardKind.NEW.ordinal, step = 0, dueAt = 0, intervalDays = 0, ease = 0, dueDay = 0))
+            }
+            if (index % 50 == 0) onProgress(index)
+        }
+    }
 }
+
+class ImportRow(val deckPath: String, val typeId: String, val fields: String, val guid: String, val ords: List<Int>)
 
 @Database(
     entities = [DeckEntity::class, NoteEntity::class, CardEntity::class, ReviewLogEntity::class],

@@ -17,6 +17,10 @@ object DeckPaths {
     /** Every deck with each parent directly before its descendants. */
     fun inTreeOrder(decks: List<Deck>): List<Deck> = decks.sortedBy { it.name.replace(PATH_SEPARATOR, "\u0000") }
 
+    /** "A::B::C" gives A, A::B, A::B::C. */
+    fun withAncestors(name: String): List<String> =
+        name.split(PATH_SEPARATOR).runningReduce { path, leaf -> path + PATH_SEPARATOR + leaf }
+
     /** Direct children of [path]; null path means top-level decks. */
     fun children(decks: List<Deck>, path: String?): List<Deck> =
         decks.filter { parent(it.name) == path }.sortedBy { it.name }
