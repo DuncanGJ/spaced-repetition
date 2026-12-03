@@ -50,4 +50,25 @@ class NoteTypesTest {
         assertEquals("Text needs a mark such as {{c1::word}}.", Cloze.problem(listOf("no marks", "")))
         assertNull(Cloze.problem(listOf("{{c1::a}}", "")))
     }
+
+    @Test fun typedIgnoresCaseAndOuterSpacesOnly() {
+        val card = Typed.cards(listOf("le chat", "The cat", "masculine")).single()
+        val check = card.check as Check.Typed
+        assertEquals("The cat\n\nmasculine", card.back)
+        assertEquals(true, check.accepts("  the CAT "))
+        assertEquals(false, check.accepts("the  cat"))
+        assertEquals(false, check.accepts("cat"))
+        assertNull(Typed.problem(listOf("q", "a", "")))
+        assertEquals("Answer is empty.", Typed.problem(listOf("q", "", "x")))
+    }
+
+    @Test fun multipleChoiceKeepsOneToFiveWrongAnswers() {
+        val fields = MultipleChoice.tidy(listOf("Capital of Peru?", "Lima", "", "Quito", "", "La Paz", ""))
+        assertEquals(listOf("Capital of Peru?", "Lima", "Quito", "La Paz", "", "", ""), fields)
+        assertEquals(Check.Choice("Lima", listOf("Quito", "La Paz")), MultipleChoice.cards(fields).single().check)
+        assertNull(MultipleChoice.problem(fields))
+        assertEquals("Add at least one wrong answer.", MultipleChoice.problem(listOf("q", "a", "", "", "", "", "")))
+        assertEquals("A wrong answer matches the correct answer.", MultipleChoice.problem(listOf("q", "Lima", " lima", "", "", "", "")))
+        assertEquals("Correct answer is empty.", MultipleChoice.problem(listOf("q", "", "x", "", "", "", "")))
+    }
 }

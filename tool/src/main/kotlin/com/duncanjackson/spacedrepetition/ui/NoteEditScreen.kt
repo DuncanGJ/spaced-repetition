@@ -65,7 +65,7 @@ class NoteEditViewModel(
         viewModelScope.launch {
             noteId?.let { notes.note(it) }?.let { n ->
                 guid = n.guid
-                stored = Draft(n.deckId, n.fields)
+                stored = Draft(n.deckId, types.get(n.typeId).fieldNames.indices.map { i -> n.fields.getOrElse(i) { "" } })
                 _state.update { it.copy(typeId = n.typeId, draft = stored) }
             }
             showDeckPath()
@@ -78,10 +78,22 @@ class NoteEditViewModel(
         _state.update { it.copy(deckPath = DeckPaths.display(path)) }
     }
 
-    fun fieldNames() = types.get(_state.value.typeId).fieldNames
+    private fun type() = types.get(_state.value.typeId)
+
+    fun fieldNames() = type().fieldNames
+
+    /** How many fields the editor shows: the fixed ones, then each growing field that is filled. */
+    fun shownFields(): Int {
+        val fields = _state.value.draft.fields
+        return maxOf(minOf(type().growsFrom, fields.size), fields.indexOfLast { it.isNotBlank() } + 1)
+    }
+
+    /** Label for the row that adds one more field, or null when there is none to add. */
+    fun growLabel(): String? = type().growLabel?.takeIf { shownFields() < fieldNames().size }
 
     fun setField(index: Int, text: String) = _state.update { s ->
-        s.copy(draft = s.draft.copy(fields = s.draft.fields.mapIndexed { i, f -> if (i == index) text.trim() else f }), notSaved = null)
+        val edited = s.draft.fields.mapIndexed { i, f -> if (i == index) text.trim() else f }
+        s.copy(draft = s.draft.copy(fields = types.get(s.typeId).tidy(edited)), notSaved = null)
     }
 
     fun setDeck(deckId: Long) {
@@ -171,14 +183,15 @@ class NoteEditScreen(
                 Field("Deck", state.deckPath, maxLines = 1) {
                     navigateTo({ DeckPickScreen(it, state.draft.deckId) }) { viewModel.setDeck(it) }
                 }
-                viewModel.fieldNames().forEachIndexed { index, name ->
-                    val text = state.draft.fields.getOrElse(index) { "" }
-                    Field(name, text, maxLines = 4) {
-                        editText(title = name, text = text) {
-                            if (it is LightTextEditResult.Submitted) viewModel.setField(index, it.text)
-                        }
-                    }
+                val names = viewModel.fieldNames()
+                val shown = viewModel.shownFields()
+                fun edit(index: Int) = editText(title = names[index], text = state.draft.fields.getOrElse(index) { "" }) {
+                    if (it is LightTextEditResult.Submitted) viewModel.setField(index, it.text)
                 }
+                for (index in 0 until shown) {
+                    Field(names[index], state.draft.fields.getOrElse(index) { "" }, maxLines = 4) { edit(index) }
+                }
+                viewModel.growLabel()?.let { label -> MenuRow(label, tier = Tier.ACTION) { edit(shown) } }
             }
             state.notSaved?.let { NotSaved(it) }
         }

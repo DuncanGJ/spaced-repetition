@@ -6,6 +6,7 @@ import com.duncanjackson.spacedrepetition.domain.DefaultNoteTypes
 import com.duncanjackson.spacedrepetition.domain.InMemoryRepository
 import com.duncanjackson.spacedrepetition.domain.Reversed
 import com.duncanjackson.spacedrepetition.domain.TimeSource
+import com.duncanjackson.spacedrepetition.domain.Typed
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.io.InputStream
@@ -89,6 +90,21 @@ class AnkiImportTest {
         )
         assertEquals(2, plan.lostLayout)
         assertEquals(1, plan.lostAudio)
+    }
+
+    @Test fun typeAnswerCardsMapToTyped() {
+        val spelling = AnkiModel(
+            "Spelling", false, listOf("Prompt", "Word", "Note"),
+            listOf(AnkiTemplate("Card 1", "{{Prompt}}<br>{{type:Word}}", "{{FrontSide}}<hr id=answer>{{type:Word}}{{Note}}")),
+        )
+        val collection = AnkiCollection(
+            mapOf(5L to spelling), mapOf(10L to "Spelling"),
+            listOf(AnkiNote(1, "g1", 5, listOf("to eat", "<b>manger</b>", "regular -er verb"), "")),
+            listOf(AnkiCard(1, 10, 0)),
+        )
+        val plan = mapper.plan(collection, emptySet())
+        assertEquals(listOf(PlannedNote("Spelling", Typed.id, listOf("to eat", "manger", "regular -er verb"), "g1", 1)), plan.notes)
+        assertEquals(1, plan.lostLayout)
     }
 
     @Test fun skipsWhatIsAlreadyHereAndWhatIsEmpty() {
