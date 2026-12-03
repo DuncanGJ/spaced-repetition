@@ -22,6 +22,22 @@ class DecksAndNotesTest {
         assertEquals("C", DeckPaths.leaf("A::B::C"))
     }
 
+    @Test fun treeOrderKeepsChildrenUnderTheirParent() {
+        val decks = listOf("A b", "A::B", "A", "A::B::C", "Z").mapIndexed { i, n -> Deck(i + 1L, n) }
+        assertEquals(listOf("A", "A::B", "A::B::C", "A b", "Z"), DeckPaths.inTreeOrder(decks).map { it.name })
+        assertEquals("A / B / C", DeckPaths.display("A::B::C"))
+    }
+
+    @Test fun savingANoteWithAnotherDeckMovesItsCards() = runBlocking {
+        val from = repo.addDeck("From")
+        val to = repo.addDeck("To")
+        val id = repo.saveNote(note(from))
+        val card = repo.cards(listOf(from)).single()
+        repo.saveNote(note(to, id = id))
+        assertEquals(emptyList(), repo.cards(listOf(from)))
+        assertEquals(card, repo.cards(listOf(to)).single())
+    }
+
     @Test fun rejectsBadNames() = runBlocking {
         service.create(null, "Languages")
         assertEquals("Name can't be blank.", service.create(null, "  "))

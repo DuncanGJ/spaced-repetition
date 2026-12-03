@@ -1,10 +1,14 @@
 package com.duncanjackson.spacedrepetition.ui
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import com.duncanjackson.spacedrepetition.SpacedRepetitionGraph
 import com.duncanjackson.spacedrepetition.domain.Deck
@@ -19,7 +23,6 @@ import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
 import com.thelightphone.sdk.textentry.LightTextEditResult
-import com.thelightphone.sdk.ui.LightBarButton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -115,19 +118,15 @@ class DeckScreen(sealedActivity: SealedLightActivity, private val path: String? 
         val confirm = state.confirmDeleteCards
 
         if (deck != null && confirm != null) {
-            Scaffold(
+            Confirm(
                 title = DeckPaths.leaf(deck.name),
-                onBack = { viewModel.cancelDelete() },
-                bottomBar = listOf(
-                    LightBarButton.Text("CANCEL", onClick = { viewModel.cancelDelete() }),
-                    LightBarButton.Text("DELETE", onClick = { viewModel.delete { goBack() } }),
-                ),
-            ) {
-                Notice(
-                    "Delete \"${DeckPaths.leaf(deck.name)}\", its subdecks and $confirm " +
-                        (if (confirm == 1) "card" else "cards") + "? This can't be undone.",
-                )
-            }
+                question = "Delete \"${DeckPaths.leaf(deck.name)}\", its subdecks and $confirm " +
+                    (if (confirm == 1) "card" else "cards") + "? This can't be undone.",
+                noLabel = "CANCEL",
+                yesLabel = "DELETE",
+                no = { viewModel.cancelDelete() },
+                yes = { viewModel.delete { goBack() } },
+            )
             return
         }
 
@@ -137,28 +136,29 @@ class DeckScreen(sealedActivity: SealedLightActivity, private val path: String? 
                 if (deck != null) {
                     item {
                         val c = state.counts
-                        MenuRow("Study", c?.let { "${it.new} · ${it.learning} · ${it.review}" }) {
+                        MenuRow(if (state.children.isEmpty()) "Study" else "Study all", c?.let { "${it.new} · ${it.learning} · ${it.review}" }) {
                             navigateTo({ StudyScreen(it, deck.id) })
                         }
                     }
                 }
                 items(state.children, key = { it.deck.id }) { child ->
-                    MenuRow(DeckPaths.leaf(child.deck.name), child.due.takeIf { it > 0 }?.toString()) {
+                    MenuRow(DeckPaths.leaf(child.deck.name), child.due.takeIf { it > 0 }?.toString(), if (deck == null) Tier.MAIN else Tier.SUB) {
                         navigateTo({ DeckScreen(it, child.deck.name) })
                     }
                 }
+                item { Spacer(Modifier.height(12.dp)) }
                 if (deck == null) {
-                    item { MenuRow("New deck") { askName("New deck", "") { viewModel.createChild(it) } } }
+                    item { MenuRow("New deck", tier = Tier.ACTION) { askName("New deck", "") { viewModel.createChild(it) } } }
                 } else {
-                    item { MenuRow("Add card") { navigateTo({ NoteEditScreen(it, deck.id, null) }) } }
-                    item { MenuRow("Cards") { navigateTo({ NoteListScreen(it, deck.id) }) } }
-                    item { MenuRow("New subdeck") { askName("New subdeck", "") { viewModel.createChild(it) } } }
+                    item { MenuRow("Add card", tier = Tier.ACTION) { navigateTo({ NoteEditScreen(it, deck.id, null) }) } }
+                    item { MenuRow("Cards", tier = Tier.ACTION) { navigateTo({ NoteListScreen(it, deck.id) }) } }
+                    item { MenuRow("New subdeck", tier = Tier.ACTION) { askName("New subdeck", "") { viewModel.createChild(it) } } }
                     item {
-                        MenuRow("Rename") {
+                        MenuRow("Rename", tier = Tier.ACTION) {
                             askName("Rename deck", DeckPaths.leaf(deck.name)) { viewModel.rename(it) { goBack() } }
                         }
                     }
-                    item { MenuRow("Delete") { viewModel.askDelete() } }
+                    item { MenuRow("Delete", tier = Tier.ACTION) { viewModel.askDelete() } }
                 }
             }
         }
