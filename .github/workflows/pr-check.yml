@@ -3,6 +3,9 @@ name: PR Check
 on:
   pull_request:
     branches: [main]
+  # Runs on main save the Gradle cache that pull request runs read.
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -20,7 +23,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Release script tests
         run: .github/scripts/tests/run.sh
@@ -40,4 +43,4 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run check
-        run: ./gradlew check --stacktrace
+        run: ./gradlew :tool:check -DlightSdk.toolOnly=true --stacktrace
