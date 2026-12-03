@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 class NoteEditViewModel(
     initialDeckId: Long,
     private val noteId: Long?,
+    typeId: String,
     private val notes: NoteStore,
     private val decks: DeckStore,
     private val types: NoteTypeRegistry,
@@ -46,7 +47,7 @@ class NoteEditViewModel(
     enum class Asking { NOTHING, DELETE, DISCARD }
 
     data class State(
-        val typeId: String = Basic.id,
+        val typeId: String,
         val draft: Draft,
         val deckPath: String = "",
         val asking: Asking = Asking.NOTHING,
@@ -54,9 +55,9 @@ class NoteEditViewModel(
     )
 
     private var guid: String? = null
-    private var stored = Draft(initialDeckId, Basic.fieldNames.map { "" })
+    private var stored = Draft(initialDeckId, types.get(typeId).fieldNames.map { "" })
     private var leaving = false
-    private val _state = MutableStateFlow(State(draft = stored))
+    private val _state = MutableStateFlow(State(typeId, stored))
     val state: StateFlow<State> = _state.asStateFlow()
 
     // Loaded once so edits survive the text editor taking this screen out of composition.
@@ -90,9 +91,8 @@ class NoteEditViewModel(
 
     fun save(onDone: () -> Unit) {
         val s = _state.value
-        val blank = s.draft.fields.indexOfFirst { it.isBlank() }
-        if (blank >= 0) {
-            _state.update { it.copy(notSaved = "${fieldNames()[blank]} is empty.") }
+        types.get(s.typeId).problem(s.draft.fields)?.let { problem ->
+            _state.update { it.copy(notSaved = problem) }
             return
         }
         viewModelScope.launch {
@@ -128,7 +128,12 @@ class NoteEditViewModel(
     }
 }
 
-class NoteEditScreen(sealedActivity: SealedLightActivity, private val deckId: Long, private val noteId: Long?) :
+class NoteEditScreen(
+    sealedActivity: SealedLightActivity,
+    private val deckId: Long,
+    private val noteId: Long?,
+    private val typeId: String = Basic.id,
+) :
     LightScreen<Unit, NoteEditViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<NoteEditViewModel>
@@ -136,7 +141,7 @@ class NoteEditScreen(sealedActivity: SealedLightActivity, private val deckId: Lo
 
     override fun createViewModel(): NoteEditViewModel {
         val graph = SpacedRepetitionGraph.get(lightContext)
-        return NoteEditViewModel(deckId, noteId, graph.notes, graph.decks, DefaultNoteTypes)
+        return NoteEditViewModel(deckId, noteId, typeId, graph.notes, graph.decks, DefaultNoteTypes)
     }
 
     @Composable

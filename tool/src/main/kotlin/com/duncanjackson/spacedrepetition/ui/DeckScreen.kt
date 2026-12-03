@@ -150,7 +150,9 @@ class DeckScreen(sealedActivity: SealedLightActivity, private val path: String? 
                 if (deck == null) {
                     item { MenuRow("New deck", tier = Tier.ACTION) { askName("New deck", "") { viewModel.createChild(it) } } }
                 } else {
-                    item { MenuRow("Add card", tier = Tier.ACTION) { navigateTo({ NoteEditScreen(it, deck.id, null) }) } }
+                    item { MenuRow("Add card", tier = Tier.ACTION) {
+                            navigateTo({ NoteTypeScreen(it) }) { type -> navigateTo({ NoteEditScreen(it, deck.id, null, type) }) }
+                        } }
                     item { MenuRow("Cards", tier = Tier.ACTION) { navigateTo({ NoteListScreen(it, deck.id) }) } }
                     item { MenuRow("New subdeck", tier = Tier.ACTION) { askName("New subdeck", "") { viewModel.createChild(it) } } }
                     item {
