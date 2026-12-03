@@ -25,31 +25,12 @@ data class ImportPlan(
     val decks get() = notes.mapTo(HashSet()) { it.deckPath }.size
 }
 
-/** Maps an Anki collection onto this tool's note types. Text only; see ADR 0003. */
-class AnkiMapper(private val types: NoteTypeRegistry) {
+/** A note a reader produced, before it is checked against what is stored. [html] is its source, searched for media. */
+class ImportDraft(val note: PlannedNote, val html: String, val flattened: Boolean)
 
-    private sealed interface Shape {
-        data class Standard(val typeId: String, val front: Int, val back: Int) : Shape
-        data class ClozeModel(val textField: Int, val extraFields: List<Int>) : Shape
-        data object Other : Shape
-    }
-
-    private class Draft(val note: PlannedNote, val html: String, val flattened: Boolean)
-
-    /** Notes whose guid is in [existingGuids] are skipped, so importing a file twice adds nothing. */
-    fun plan(collection: AnkiCollection, existingGuids: Set<String>): ImportPlan {
-        val cardsByNote = collection.cards.groupBy { it.noteId }
-        val shapes = collection.models.mapValues { shape(it.value) }
-        val templates = collection.models.mapValues { (_, m) ->
-            m.templates.map { it.copy(question = AnkiText.withoutComments(it.question), answer = AnkiText.withoutComments(it.answer)) }
-        }
-        val drafts = collection.notes.flatMap { note ->
-            val model = collection.models[note.modelId]
-            val cards = cardsByNote[note.id].orEmpty().sortedBy { it.ord }
-            if (model == null || cards.isEmpty()) emptyList()
-            else drafts(note, model, templates.getValue(note.modelId), shapes.getValue(note.modelId), cards, collection.decks)
-        }
-
+class ImportPlanner(private val types: NoteTypeRegistry) {
+    /** Drops drafts that are empty or whose guid is in [existingGuids] or repeated, and counts what is lost. */
+    fun plan(drafts: List<ImportDraft>, existingGuids: Set<String>): ImportPlan {
         var lostImages = 0
         var lostAudio = 0
         var lostLayout = 0
@@ -59,9 +40,10 @@ class AnkiMapper(private val types: NoteTypeRegistry) {
         val notes = mutableListOf<PlannedNote>()
         for (d in drafts) {
             val n = d.note
-            val made = types.get(n.typeId).cards(n.fields).size
+            val type = types.get(n.typeId)
+            val made = if (type.problem(n.fields) == null) type.cards(n.fields).size else 0
             when {
-                made == 0 || types.get(n.typeId).problem(n.fields) != null -> empty += n.cards
+                made == 0 -> empty += n.cards
                 !seen.add(n.guid) -> alreadyHere += made
                 else -> {
                     notes += n.copy(cards = made)
@@ -73,6 +55,30 @@ class AnkiMapper(private val types: NoteTypeRegistry) {
         }
         return ImportPlan(notes, lostImages, lostAudio, lostLayout, empty, alreadyHere)
     }
+}
+
+/** Maps an Anki collection onto this tool's note types. Text only; see ADR 0003. */
+class AnkiMapper {
+
+    private sealed interface Shape {
+        data class Standard(val typeId: String, val front: Int, val back: Int) : Shape
+        data class ClozeModel(val textField: Int, val extraFields: List<Int>) : Shape
+        data object Other : Shape
+    }
+
+    fun drafts(collection: AnkiCollection): List<ImportDraft> {
+        val cardsByNote = collection.cards.groupBy { it.noteId }
+        val shapes = collection.models.mapValues { shape(it.value) }
+        val templates = collection.models.mapValues { (_, m) ->
+            m.templates.map { it.copy(question = AnkiText.withoutComments(it.question), answer = AnkiText.withoutComments(it.answer)) }
+        }
+        return collection.notes.flatMap { note ->
+            val model = collection.models[note.modelId]
+            val cards = cardsByNote[note.id].orEmpty().sortedBy { it.ord }
+            if (model == null || cards.isEmpty()) emptyList()
+            else drafts(note, model, templates.getValue(note.modelId), shapes.getValue(note.modelId), cards, collection.decks)
+        }
+    }
 
     private fun drafts(
         note: AnkiNote,
@@ -81,7 +87,7 @@ class AnkiMapper(private val types: NoteTypeRegistry) {
         shape: Shape,
         cards: List<AnkiCard>,
         decks: Map<Long, String>,
-    ): List<Draft> {
+    ): List<ImportDraft> {
         val values = List(model.fields.size) { note.fields.getOrElse(it) { "" } }
         fun deck(card: AnkiCard) = deckPath(decks[card.deckId])
         return when (shape) {
@@ -89,13 +95,13 @@ class AnkiMapper(private val types: NoteTypeRegistry) {
                 val front = values[shape.front]
                 val back = values[shape.back]
                 val fields = listOf(AnkiText.plain(front), AnkiText.plain(back))
-                listOf(Draft(PlannedNote(deck(cards[0]), shape.typeId, fields, note.guid, cards.size), front + back, flattened = false))
+                listOf(ImportDraft(PlannedNote(deck(cards[0]), shape.typeId, fields, note.guid, cards.size), front + back, flattened = false))
             }
             is Shape.ClozeModel -> {
                 val text = values[shape.textField]
                 val extra = shape.extraFields.map { values[it] }.filterNot(AnkiText::isEmptyField).joinToString("<br>")
                 val fields = listOf(AnkiText.plain(text), AnkiText.plain(extra))
-                listOf(Draft(PlannedNote(deck(cards[0]), Cloze.id, fields, note.guid, cards.size), text + extra, flattened = false))
+                listOf(ImportDraft(PlannedNote(deck(cards[0]), Cloze.id, fields, note.guid, cards.size), text + extra, flattened = false))
             }
             Shape.Other -> {
                 val deckName = decks[cards[0].deckId].orEmpty()
@@ -117,7 +123,7 @@ class AnkiMapper(private val types: NoteTypeRegistry) {
                     val guid = if (cards.size == 1) note.guid else "${note.guid}#${card.ord}"
                     val planned = if (typed == null) PlannedNote(deck(card), Basic.id, listOf(frontText, backText), guid, 1)
                     else PlannedNote(deck(card), Typed.id, listOf(frontText, AnkiText.plain(typed), backText), guid, 1)
-                    Draft(planned, front + answer + typed.orEmpty(), flattened = true)
+                    ImportDraft(planned, front + answer + typed.orEmpty(), flattened = true)
                 }
             }
         }
@@ -150,8 +156,9 @@ class AnkiMapper(private val types: NoteTypeRegistry) {
         val clozeReference = Regex("\\{\\{[^}]*?cloze:([^}]+?)\\}\\}")
         val reference = Regex("\\{\\{\\s*([^#^/}][^}]*?)\\s*\\}\\}")
 
-        /** A deck name this tool accepts: trimmed segments, none blank. */
-        fun deckPath(ankiName: String?): String =
-            ankiName.orEmpty().split("::").map { it.trim() }.filter { it.isNotEmpty() }.joinToString("::").ifEmpty { "Imported" }
     }
 }
+
+/** A deck name this tool accepts: trimmed segments, none blank. */
+fun deckPath(name: String?, fallback: String = "Imported"): String =
+    name.orEmpty().split("::").map { it.trim() }.filter { it.isNotEmpty() }.joinToString("::").ifEmpty { fallback }

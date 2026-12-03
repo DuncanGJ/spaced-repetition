@@ -18,7 +18,7 @@ interface ImportSource {
 }
 
 sealed interface PackageRead {
-    data class Readable(val collection: AnkiCollection) : PackageRead
+    data class Readable(val drafts: List<ImportDraft>) : PackageRead
 
     /** The package only carries Anki's zstd-compressed collection. */
     data object NeedsZstd : PackageRead
@@ -26,8 +26,8 @@ sealed interface PackageRead {
 }
 
 fun interface PackageReader {
-    /** Throws [java.io.IOException] on a damaged package. */
-    fun read(input: InputStream): PackageRead
+    /** [name] is the file name. Throws [java.io.IOException] on a damaged file. */
+    fun read(name: String, input: InputStream): PackageRead
 }
 
 interface ImportStore {
@@ -60,23 +60,27 @@ sealed interface Planned {
 
 class ImportService(
     private val source: ImportSource,
-    private val reader: PackageReader,
+    /** Lower-case file extension to the reader for it. */
+    private val readers: Map<String, PackageReader>,
     private val store: ImportStore,
     private val journal: ImportJournal,
-    private val mapper: AnkiMapper,
+    private val planner: ImportPlanner,
     private val time: TimeSource,
 ) {
-    fun files(): List<ImportFile> = source.files().sortedBy { it.name.lowercase() }
+    private fun reader(file: String) = readers[file.substringAfterLast('.', "").lowercase()]
+
+    fun files(): List<ImportFile> = source.files().filter { reader(it.name) != null }.sortedBy { it.name.lowercase() }
 
     suspend fun history() = journal.history()
 
     /** Reads [file] and works out what importing it would do. Saves nothing. */
     suspend fun plan(file: String): Planned {
-        val read = withContext(Dispatchers.IO) { source.open(file) { reader.read(it) } }
+        val reader = reader(file) ?: return Planned.Unreadable
+        val read = withContext(Dispatchers.IO) { source.open(file) { reader.read(file, it) } }
         return when (read) {
             is PackageRead.Readable -> {
                 val existing = store.guids()
-                Planned.Ready(withContext(Dispatchers.Default) { mapper.plan(read.collection, existing) })
+                Planned.Ready(withContext(Dispatchers.Default) { planner.plan(read.drafts, existing) })
             }
             PackageRead.NeedsZstd -> Planned.NeedsZstd
             PackageRead.NotAPackage, null -> Planned.Unreadable
