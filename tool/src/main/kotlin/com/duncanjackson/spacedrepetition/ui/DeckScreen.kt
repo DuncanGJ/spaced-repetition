@@ -17,6 +17,7 @@ import com.duncanjackson.spacedrepetition.domain.DeckPaths
 import com.duncanjackson.spacedrepetition.domain.DeckService
 import com.duncanjackson.spacedrepetition.domain.DeckStore
 import com.duncanjackson.spacedrepetition.domain.StudyService
+import com.duncanjackson.spacedrepetition.domain.importing.ImportService
 import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
@@ -34,6 +35,7 @@ class DeckViewModel(
     private val decks: DeckStore,
     private val service: DeckService,
     private val study: StudyService,
+    private val imports: ImportService,
 ) : LightViewModel<Unit>() {
 
     data class Child(val deck: Deck, val due: Int)
@@ -45,10 +47,21 @@ class DeckViewModel(
         /** Cards that deleting this deck would remove; non-null while asking for confirmation. */
         val confirmDeleteCards: Int? = null,
         val error: String? = null,
+        /** File of an import that was cut off; non-null while telling the user. */
+        val unfinishedImport: String? = null,
     )
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
+
+    init {
+        if (path == null) viewModelScope.launch { _state.update { it.copy(unfinishedImport = imports.unfinished()) } }
+    }
+
+    fun dismissUnfinishedImport() {
+        _state.update { it.copy(unfinishedImport = null) }
+        viewModelScope.launch { imports.clearUnfinished() }
+    }
 
     override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
         viewModelScope.launch { refresh() }
@@ -103,7 +116,7 @@ class DeckScreen(sealedActivity: SealedLightActivity, private val path: String? 
 
     override fun createViewModel(): DeckViewModel {
         val graph = SpacedRepetitionGraph.get(lightContext)
-        return DeckViewModel(path, graph.decks, graph.deckService, graph.study)
+        return DeckViewModel(path, graph.decks, graph.deckService, graph.study, graph.imports)
     }
 
     private fun askName(title: String, initial: String, onName: (String) -> Unit) =
@@ -116,6 +129,21 @@ class DeckScreen(sealedActivity: SealedLightActivity, private val path: String? 
         val state by viewModel.state.collectAsState()
         val deck = state.deck
         val confirm = state.confirmDeleteCards
+
+        state.unfinishedImport?.let { file ->
+            Confirm(
+                title = file,
+                question = "Import did not finish. Nothing was saved.",
+                noLabel = "CLOSE",
+                yesLabel = "RETRY",
+                no = { viewModel.dismissUnfinishedImport() },
+                yes = {
+                    viewModel.dismissUnfinishedImport()
+                    navigateTo({ ImportScreen(it, file) })
+                },
+            )
+            return
+        }
 
         if (deck != null && confirm != null) {
             Confirm(
@@ -149,6 +177,7 @@ class DeckScreen(sealedActivity: SealedLightActivity, private val path: String? 
                 item { Spacer(Modifier.height(12.dp)) }
                 if (deck == null) {
                     item { MenuRow("New deck", tier = Tier.ACTION) { askName("New deck", "") { viewModel.createChild(it) } } }
+                    item { MenuRow("Import", tier = Tier.ACTION) { navigateTo({ ImportListScreen(it) }) } }
                 } else {
                     item { MenuRow("Add card", tier = Tier.ACTION) {
                             navigateTo({ NoteTypeScreen(it) }) { type -> navigateTo({ NoteEditScreen(it, deck.id, null, type) }) }

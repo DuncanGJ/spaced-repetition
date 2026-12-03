@@ -1,6 +1,9 @@
 package com.duncanjackson.spacedrepetition.domain
 
-class InMemoryRepository(private val types: NoteTypeRegistry = DefaultNoteTypes) : DeckStore, NoteStore, ReviewStore {
+import com.duncanjackson.spacedrepetition.domain.importing.ImportStore
+import com.duncanjackson.spacedrepetition.domain.importing.PlannedNote
+
+class InMemoryRepository(private val types: NoteTypeRegistry = DefaultNoteTypes) : DeckStore, NoteStore, ReviewStore, ImportStore {
     private var nextId = 1L
     private val deckRows = mutableMapOf<Long, Deck>()
     private val noteRows = mutableMapOf<Long, Note>()
@@ -63,6 +66,19 @@ class InMemoryRepository(private val types: NoteTypeRegistry = DefaultNoteTypes)
     override suspend fun logsSince(deckIds: Collection<Long>, sinceMillis: Long): List<ReviewLog> {
         val ids = cards(deckIds).map { it.id }.toSet()
         return logRows.filter { it.cardId in ids && it.atMillis >= sinceMillis }
+    }
+
+    override suspend fun guids() = noteRows.values.mapNotNull { it.guid }.toSet()
+
+    override suspend fun importNotes(notes: List<PlannedNote>, onProgress: (Int) -> Unit) {
+        notes.forEachIndexed { index, n ->
+            var deckId = 0L
+            for (path in DeckPaths.withAncestors(n.deckPath)) {
+                deckId = deckRows.values.firstOrNull { it.name == path }?.id ?: addDeck(path)
+            }
+            saveNote(Note(0, deckId, n.typeId, n.fields, n.guid))
+            onProgress(index)
+        }
     }
 
     fun allLogs(): List<ReviewLog> = logRows.toList()
